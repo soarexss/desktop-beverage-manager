@@ -31,6 +31,10 @@ export class ClientsService {
   }
 
   async create(dto: CreateClientDto, user: AuthenticatedUser) {
+    if (dto.creditLimit && user.role !== Role.ADMIN)
+      throw new ForbiddenException(
+        'Apenas administradores podem conceder crédito',
+      );
     const client = await this.clientsRepository.create({
       ...dto,
       createdById: user.sub,
@@ -46,11 +50,19 @@ export class ClientsService {
   }
 
   async update(id: string, dto: UpdateClientDto, user: AuthenticatedUser) {
+    if (dto.creditLimit !== undefined && user.role !== Role.ADMIN)
+      throw new ForbiddenException(
+        'Apenas administradores podem alterar o limite',
+      );
     await this.findOne(id, user);
     const client = await this.clientsRepository.update(id, { ...dto });
     await this.auditService.logAction({
       actorId: user.sub,
       action: 'clients.update',
+      metadata:
+        dto.creditLimit !== undefined
+          ? { creditLimit: dto.creditLimit }
+          : undefined,
       entityType: 'client',
       entityId: id,
     });

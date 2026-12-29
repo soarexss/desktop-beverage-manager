@@ -27,6 +27,15 @@ export class OrdersController {
     return this.ordersService.findAll(user);
   }
 
+  @Get('credit/:clientId')
+  @Roles(Role.ADMIN, Role.VENDEDOR, Role.CAIXA, Role.FINANCEIRO)
+  credit(
+    @Param('clientId') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.ordersService.credit(id, user);
+  }
+
   @Get(':id/pix')
   @Roles(Role.ADMIN, Role.CAIXA, Role.VENDEDOR, Role.FINANCEIRO)
   pix(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {

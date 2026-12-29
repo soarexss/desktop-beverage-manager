@@ -1,5 +1,15 @@
 # DistriBev ERP
 
+## Venda a prazo no PDV
+
+1. Em Clientes, o administrador define o limite em reais. Zero desabilita crédito. Reduzir o limite preserva a dívida.
+2. Em Vendas, selecione A prazo e o cliente. Revise de 1 a 24 parcelas sem juros. O PDV sugere intervalos de 30 dias corridos e permite editar cada vencimento. Os primeiros vencimentos recebem os centavos restantes.
+3. Em Financeiro, use Contas a receber para filtrar parcelas abertas ou vencidas e buscar cliente ou pedido. Receber preenche o saldo. Confira o pagamento antes de registrar a baixa total ou parcial. Dinheiro exige caixa aberto. A cobrança por Pix ou maquininha do pedido inteiro fica indisponível para vendas a prazo.
+
+O crédito considera somente o saldo das novas parcelas a prazo. Títulos manuais e pedidos anteriores à migração ficam fora desse cálculo. No dia seguinte ao vencimento, em horário de Brasília, o saldo vencido impede novas vendas a prazo até a regularização. Pagamentos liberam o valor recebido. Cancelar um pedido sem pagamentos, quando permitido, cancela suas parcelas.
+
+A API aceita `POST /v1/orders` com `paymentMethod: "PRAZO"` e `dueDates` obrigatório para essa modalidade, em datas futuras crescentes (AAAA-MM-DD). `GET /v1/orders/credit/:clientId` retorna today, limit, used, overdue e available. A lista de títulos em `GET /v1/financial/transactions` informa installmentNumber, installmentCount e overdueDays. A baixa usa `POST /v1/operations/payments` com financialTransactionId da parcela. Aplique a migration 0008 antes da atualização. Para reverter a aplicação, preserve as colunas e suspenda vendas a prazo e cobranças por pedido até conciliar as parcelas. Remover as colunas perde a identificação do parcelamento.
+
 ERP para operação de uma loja/distribuidora por instância, com React/TanStack, NestJS, Prisma e PostgreSQL. A identidade visual existente foi preservada.
 
 ## Executar

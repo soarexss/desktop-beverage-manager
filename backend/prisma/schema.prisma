@@ -293,6 +293,9 @@ model Delivery {
 }
 
 model FinancialTransaction {
+  installmentNumber Int?
+  installmentCount Int?
+  @@unique([orderId, installmentNumber])
   terminalCharges TerminalCharge[]
   purchaseOrderId String? @unique
   purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])

@@ -1,5 +1,7 @@
 # Contexto do projeto
 
+- Crédito no PDV web (0008_installments). Limite administrativo do cliente, parcelas em FinancialTransaction, baixa por título, atraso calculado em Brasília e reserva serializável. Regras e contrato no README. Títulos legados sem classificação permanecem fora do limite.
+
 - ERP React 19/TanStack + NestJS 11/Prisma 6/PostgreSQL 16. Preservar identidade visual e módulos existentes.
 - Escopo comercial atual: uma empresa por instância/banco. Company/Branch não isolam dados entre clientes.
 - Operações de estoque, pedidos, recebimentos de compra e pagamentos usam transações Serializable com repetição limitada. Request IDs são UUID; IDs das entidades são CUID.

@@ -28,6 +28,10 @@ type FinancialSummary = {
 };
 
 type FinancialTransaction = {
+  installmentNumber?: number;
+  installmentCount?: number;
+  orderId?: string;
+  overdueDays: number;
   id: string;
   type: "RECEIVABLE" | "PAYABLE";
   status: "PENDING" | "PAID" | "OVERDUE" | "CANCELLED";
@@ -120,6 +124,7 @@ function Financeiro() {
 
   const transactions = useQuery({
     queryKey: ["financial", "transactions"],
+    refetchInterval: 60000,
     queryFn: () => apiGet<FinancialTransaction[]>("/financial/transactions"),
   });
 
@@ -157,6 +162,7 @@ function Financeiro() {
   const invalidateOperations = () => {
     queryClient.invalidateQueries({ queryKey: ["operations"] });
     queryClient.invalidateQueries({ queryKey: ["financial"] });
+    queryClient.invalidateQueries({ queryKey: ["credit"] });
   };
 
   const openCash = useMutation({
@@ -220,7 +226,25 @@ function Financeiro() {
   const remaining = (row: FinancialTransaction) =>
     row.status === "CANCELLED"
       ? 0
-      : Number(row.amount) - (row.payments ?? []).reduce((sum, p) => sum + Number(p.amount), 0);
+      : Math.round(
+          (Number(row.amount) -
+            (row.payments ?? []).reduce((sum, p) => sum + Number(p.amount), 0)) *
+            100,
+        ) / 100;
+
+  const [filter, setFilter] = useState("all");
+  const [name, setName] = useState("");
+  const receivables = (transactions.data ?? []).filter((row) => row.type === "RECEIVABLE");
+  const late = receivables.filter((row) => row.overdueDays > 0);
+  const visible = receivables.filter(
+    (row) =>
+      (filter === "all" ||
+        (filter === "late" ? row.overdueDays > 0 : row.installmentNumber && remaining(row) > 0)) &&
+      [row.client?.tradeName, row.description]
+        .join(" ")
+        .toLowerCase()
+        .includes(name.trim().toLowerCase()),
+  );
 
   const payment = useMutation({
     mutationFn: () =>
@@ -310,10 +334,17 @@ function Financeiro() {
             Confirme no banco ou terminal antes de registrar. O QR Code não confirma recebimento.
           </p>
 
+          {payment.isError && (
+            <p role="alert" className="text-destructive">
+              {payment.error.message}
+            </p>
+          )}
+          {payment.isSuccess && <p role="status">Baixa registrada.</p>}
           <Field label="Título em aberto">
             <select
               className="erp-input"
               required
+              id="payment-title"
               value={paymentForm.financialTransactionId}
               onChange={(e) => {
                 const row = transactions.data?.find((item) => item.id === e.target.value);
@@ -329,8 +360,8 @@ function Financeiro() {
                 .filter((row) => ["PENDING", "OVERDUE"].includes(row.status))
                 .map((row) => (
                   <option key={row.id} value={row.id}>
-                    {row.type === "PAYABLE" ? "Pagar" : "Receber"}: {row.description} - saldo{" "}
-                    {money(remaining(row))}
+                    {row.type === "PAYABLE" ? "Pagar" : "Receber"}: {row.client?.tradeName}{" "}
+                    {row.description} • {datePt(row.dueDate)} - saldo {money(remaining(row))}
                   </option>
                 ))}
             </select>
@@ -687,7 +718,45 @@ function Financeiro() {
         </table>
       </Panel>
 
-      <Panel className="col-span-12 lg:col-span-6" title="Contas a receber" bodyClassName="p-0">
+      <Panel
+        className="col-span-12 lg:col-span-6"
+        title="Contas a receber"
+        bodyClassName="overflow-x-auto p-0"
+      >
+        <div className="space-y-2 p-3 text-xs">
+          {transactions.isPending ? (
+            <p>Carregando títulos…</p>
+          ) : transactions.isError ? (
+            <p role="alert">Erro ao consultar os títulos.</p>
+          ) : (
+            <>
+              <strong className={late.length ? "text-destructive" : ""}>
+                {late.length} parcela(s) vencida(s) •{" "}
+                {money(late.reduce((sum, row) => sum + remaining(row), 0))}
+              </strong>
+              <div className="flex flex-wrap gap-2">
+                <select
+                  className="erp-input"
+                  aria-label="Filtrar recebíveis"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                >
+                  <option value="all">Todos os títulos</option>
+                  <option value="terms">Parcelas em aberto</option>
+                  <option value="late">Parcelas vencidas</option>
+                </select>
+                <input
+                  className="erp-input"
+                  aria-label="Buscar cliente ou pedido"
+                  placeholder="Cliente ou pedido"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+              {!visible.length && <p>Nenhum título encontrado.</p>}
+            </>
+          )}
+        </div>
         <table className="erp-table">
           <thead>
             <tr>
@@ -699,26 +768,58 @@ function Financeiro() {
           </thead>
 
           <tbody>
-            {(transactions.data ?? [])
-              .filter((row) => row.type === "RECEIVABLE")
-              .map((row) => (
-                <tr key={row.id}>
-                  <td>{row.client?.tradeName ?? row.description}</td>
-                  <td>{datePt(row.dueDate)}</td>
-                  <td className="text-right font-semibold tabular-nums">
-                    {money(row.amount)}
-                    <div className="text-xs text-muted-foreground">
-                      Saldo: {money(remaining(row))}
+            {visible.map((row) => (
+              <tr key={row.id}>
+                <td>
+                  {row.client?.tradeName ?? row.description}
+                  {row.installmentNumber && (
+                    <div className="text-xs">
+                      #{row.orderId?.slice(-6)} • {row.installmentNumber}/{row.installmentCount}
                     </div>
-                  </td>
+                  )}
+                </td>
+                <td>{datePt(row.dueDate)}</td>
+                <td className="text-right font-semibold tabular-nums">
+                  {money(row.amount)}
+                  <div className="text-xs text-muted-foreground">
+                    Saldo: {money(remaining(row))}
+                  </div>
+                </td>
 
-                  <td>
-                    <StatusBadge kind={row.status === "PAID" ? "success" : "info"}>
-                      {row.status}
-                    </StatusBadge>
-                  </td>
-                </tr>
-              ))}
+                <td>
+                  <StatusBadge
+                    kind={row.status === "PAID" ? "success" : row.overdueDays ? "warning" : "info"}
+                  >
+                    {row.overdueDays
+                      ? row.overdueDays + " dia(s) em atraso"
+                      : {
+                          PENDING: "Aberto",
+                          PAID: "Pago",
+                          CANCELLED: "Cancelado",
+                          OVERDUE: "Vencido",
+                        }[row.status]}
+                  </StatusBadge>
+                  {remaining(row) > 0 && row.status !== "PAID" && (
+                    <button
+                      className="erp-btn mt-1"
+                      disabled={payment.isPending}
+                      onClick={() => {
+                        payment.reset();
+                        setPaymentForm({
+                          financialTransactionId: row.id,
+                          amount: remaining(row),
+                          methodName: "PIX",
+                          externalReference: "",
+                        });
+                        document.getElementById("payment-title")?.focus();
+                      }}
+                    >
+                      Receber
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </Panel>

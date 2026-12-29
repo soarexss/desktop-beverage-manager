@@ -20,6 +20,16 @@ export class OrdersRepository {
       where,
       include: {
         client: true,
+        financialTransactions: {
+          where: { installmentNumber: { not: null } },
+          select: {
+            installmentNumber: true,
+            installmentCount: true,
+            dueDate: true,
+            amount: true,
+          },
+          orderBy: { installmentNumber: 'asc' },
+        },
         seller: {
           select: { id: true, name: true, email: true },
         },
@@ -38,6 +48,16 @@ export class OrdersRepository {
       where: { id },
       include: {
         client: true,
+        financialTransactions: {
+          where: { installmentNumber: { not: null } },
+          select: {
+            installmentNumber: true,
+            installmentCount: true,
+            dueDate: true,
+            amount: true,
+          },
+          orderBy: { installmentNumber: 'asc' },
+        },
         seller: { select: { id: true, name: true, email: true } },
         items: {
           include: { product: true },

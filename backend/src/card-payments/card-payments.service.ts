@@ -92,6 +92,7 @@ export class CardPaymentsService implements OnModuleInit, OnModuleDestroy {
     const title = await this.prisma.financialTransaction.findFirst({
       where: {
         orderId: dto.orderId,
+        installmentNumber: null,
         type: 'RECEIVABLE',
         status: { in: ['PENDING', 'OVERDUE'] },
       },
@@ -127,7 +128,7 @@ export class CardPaymentsService implements OnModuleInit, OnModuleDestroy {
       where: { id: orderId },
       include: {
         financialTransactions: {
-          where: { type: 'RECEIVABLE' },
+          where: { installmentNumber: null, type: 'RECEIVABLE' },
           include: { payments: true },
         },
       },
@@ -318,6 +319,7 @@ export class CardPaymentsService implements OnModuleInit, OnModuleDestroy {
       const title = await tx.financialTransaction.findFirst({
         where: {
           orderId: order.id,
+          installmentNumber: null,
           type: 'RECEIVABLE',
           status: { in: ['PENDING', 'OVERDUE'] },
         },

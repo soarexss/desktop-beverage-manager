@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import { businessDay, daysLate } from '../orders/credit';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
 import {
@@ -22,8 +23,19 @@ export class FinancialService {
     private readonly prisma: PrismaService,
   ) {}
 
-  findAll() {
-    return this.financialRepository.findAll();
+  async findAll() {
+    const today = businessDay();
+    return (await this.financialRepository.findAll()).map((row) => {
+      const overdueDays =
+        row.installmentNumber && ['PENDING', 'OVERDUE'].includes(row.status)
+          ? daysLate(row.dueDate, today)
+          : 0;
+      return {
+        ...row,
+        overdueDays,
+        status: overdueDays ? 'OVERDUE' : row.status,
+      };
+    });
   }
 
   async create(dto: CreateFinancialTransactionDto, user: AuthenticatedUser) {

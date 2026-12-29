@@ -1,3 +1,4 @@
+import { businessDay, creditSummary, schedule } from './credit';
 import { Prisma, OrderStatus } from '@prisma/client';
 
 import { serializable, stockInTransaction } from '../common/transaction';
@@ -57,6 +58,15 @@ export class OrdersService {
     }
 
     return order;
+  }
+
+  async credit(id: string, user: AuthenticatedUser) {
+    const client = await this.prisma.client.findUnique({ where: { id } });
+    if (!client || client.status !== 'ACTIVE')
+      throw new NotFoundException('Cliente indisponível');
+    if (user.role === Role.VENDEDOR && client.createdById !== user.sub)
+      throw new ForbiddenException();
+    return creditSummary(this.prisma, client, businessDay());
   }
 
   async create(dto: CreateOrderDto, user: AuthenticatedUser) {
@@ -123,6 +133,20 @@ export class OrdersService {
 
       const total = subtotal.minus(discount);
 
+      const today = businessDay();
+      const installments =
+        dto.paymentMethod === 'PRAZO'
+          ? schedule(total, dto.dueDates ?? [], today)
+          : [];
+      if (installments.length) {
+        const credit = await creditSummary(tx, client, today);
+        if (credit.overdue.gt(0))
+          throw new BadRequestException('Cliente com parcelas vencidas');
+        if (total.gt(credit.available))
+          throw new BadRequestException('Limite de crédito insuficiente');
+      } else if (dto.dueDates)
+        throw new BadRequestException('Vencimentos exigem venda a prazo');
+
       const created = await tx.order.create({
         data: {
           requestId: dto.requestId,
@@ -160,22 +184,40 @@ export class OrdersService {
           },
         });
 
-      const receivable = await tx.financialTransaction.create({
-        data: {
-          orderId: created.id,
-          clientId: dto.clientId,
-          type: 'RECEIVABLE',
-          status: total.isZero() ? 'PAID' : 'PENDING',
-          amount: total,
-          description: `Venda ${created.id}`,
-          dueDate: new Date(),
-          createdById: user.sub,
-        },
-      });
+      const title = {
+        orderId: created.id,
+        clientId: dto.clientId,
+        type: 'RECEIVABLE' as const,
+        createdById: user.sub,
+      };
+      if (installments.length) {
+        await tx.financialTransaction.createMany({
+          data: installments.map((part) => ({
+            ...title,
+            ...part,
+            description: `Venda ${created.id} · parcela ${part.installmentNumber}/${part.installmentCount}`,
+          })),
+        });
+      }
+      const receivable = installments.length
+        ? null
+        : await tx.financialTransaction.create({
+            data: {
+              ...title,
+              status: total.isZero() ? 'PAID' : 'PENDING',
+              amount: total,
+              description: `Venda ${created.id}`,
+              dueDate: new Date(),
+            },
+          });
 
       // PIX/card require verification. Generating a QR code never confirms receipt.
 
-      if (dto.paymentMethod === 'DINHEIRO' && total.greaterThan(0)) {
+      if (
+        receivable &&
+        dto.paymentMethod === 'DINHEIRO' &&
+        total.greaterThan(0)
+      ) {
         const cash = await tx.cashSession.findFirst({
           where: { openedById: user.sub, status: 'OPEN' },
         });

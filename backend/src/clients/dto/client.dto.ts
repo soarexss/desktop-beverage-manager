@@ -6,6 +6,7 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  Max,
   Min,
 } from 'class-validator';
 
@@ -40,13 +41,14 @@ export class CreateClientDto {
   activityProfileId?: string;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
-  creditLimit?: number = 0;
+  @Max(9999999999.99)
+  creditLimit?: number;
 
   @IsOptional()
   @IsString()
-  status?: string = 'ACTIVE';
+  status?: string;
 
   @IsOptional()
   @IsString()

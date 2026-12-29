@@ -85,6 +85,7 @@ export class PixService {
     const title = await this.prisma.financialTransaction.findFirst({
       where: {
         orderId: id,
+        installmentNumber: null,
         type: 'RECEIVABLE',
         status: { in: ['PENDING', 'OVERDUE'] },
       },

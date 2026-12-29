@@ -6,7 +6,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useEffect, useRef, useState } from "react";
 
-import { Banknote, CreditCard, Minus, Plus, QrCode, Receipt, Search, Trash2 } from "lucide-react";
+import { useCredit, afterDays, installmentCents } from "@/lib/credit";
+import {
+  CalendarDays,
+  Banknote,
+  CreditCard,
+  Minus,
+  Plus,
+  QrCode,
+  Receipt,
+  Search,
+  Trash2,
+} from "lucide-react";
 import { Panel, Field, StatusBadge } from "@/components/erp";
 
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
@@ -33,6 +44,7 @@ type Client = {
 };
 
 type Order = {
+  financialTransactions?: { installmentNumber: number; dueDate: string; amount: string }[];
   id: string;
   totalAmount: string | number;
   status: string;
@@ -80,8 +92,36 @@ function Vendas() {
   const orders = useQuery({ queryKey: ["orders"], queryFn: () => apiGet<Order[]>("/orders") });
 
   const subtotal = cart.reduce((sum, item) => sum + Number(item.price) * item.qty, 0);
-  const discountAmount = (subtotal * discount) / 100;
-  const total = subtotal - discountAmount;
+  const discountAmount = Math.round((Math.round(subtotal * 100) * discount) / 100) / 100;
+  const cents = Math.round((subtotal - discountAmount) * 100);
+  const total = cents / 100;
+  const deferred = paymentMethod === "PRAZO";
+  const credit = useCredit(deferred ? clientId : undefined);
+  const [count, setCount] = useState(1);
+  const [dates, setDates] = useState<string[]>([]);
+  const today = credit.data?.today;
+  const dueDates = Array.from(
+    { length: count },
+    (_, i) => dates[i] ?? (today ? afterDays(today, (i + 1) * 30) : ""),
+  );
+  const blockReason = !deferred
+    ? ""
+    : !clientId
+      ? "Selecione o cliente para consultar o crédito."
+      : credit.isError
+        ? "Crédito indisponível. Atualize a consulta."
+        : !credit.data
+          ? "Consultando crédito…"
+          : Number(credit.data.overdue) > 0
+            ? "Parcelas vencidas de " + money(credit.data.overdue) + ". Regularize no financeiro."
+            : Number(credit.data.available) < total
+              ? "Limite insuficiente para esta venda."
+              : cents < count
+                ? "Cada parcela precisa ter ao menos um centavo."
+                : dueDates.some((day, i) => !day || day <= (dueDates[i - 1] ?? credit.data.today))
+                  ? "Escolha datas futuras em ordem crescente."
+                  : "";
+  const lastTerms = lastOrder?.financialTransactions ?? [];
 
   const createOrder = useMutation({
     mutationFn: () =>
@@ -89,6 +129,7 @@ function Vendas() {
         requestId,
 
         paymentMethod,
+        dueDates: deferred ? dueDates : undefined,
 
         clientId,
         discountAmount,
@@ -102,6 +143,8 @@ function Vendas() {
       setRequestId(crypto.randomUUID());
 
       setLastOrder(order);
+      setDates([]);
+      setCount(1);
 
       setPix(null);
 
@@ -137,7 +180,14 @@ function Vendas() {
   const rm = (id: string) => setCart((current) => current.filter((item) => item.id !== id));
 
   function finish() {
-    if (createOrder.isPending || !clientId || !cart.length || discount < 0 || discount > 100) {
+    if (
+      blockReason ||
+      createOrder.isPending ||
+      !clientId ||
+      !cart.length ||
+      discount < 0 ||
+      discount > 100
+    ) {
       return;
     }
     createOrder.mutate();
@@ -353,7 +403,7 @@ function Vendas() {
 
           <div className="mt-3 border-t pt-2">
             <div className="erp-label">Forma de pagamento</div>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-4 gap-1.5">
               <button
                 className={`erp-btn flex-col py-2 ${paymentMethod === "DINHEIRO" ? "border-accent" : ""}`}
                 onClick={() => setPaymentMethod("DINHEIRO")}
@@ -375,7 +425,15 @@ function Vendas() {
                 onClick={() => setPaymentMethod("CARTAO")}
               >
                 <CreditCard className="h-4 w-4" />
-                <span className="text-[11px]">Cartao</span>
+                <span className="text-[11px]">Cartão</span>
+              </button>
+              <button
+                className={`erp-btn flex-col py-2 ${deferred ? "border-accent" : ""}`}
+                aria-pressed={deferred}
+                onClick={() => setPaymentMethod("PRAZO")}
+              >
+                <CalendarDays className="h-4 w-4" />
+                <span className="text-[11px]">A prazo</span>
               </button>
             </div>
           </div>
@@ -385,7 +443,20 @@ function Vendas() {
             integrada ou registro manual do comprovante.
           </p>
 
-          {lastOrder && lastOrder.status !== "CANCELLED" && (
+          {lastTerms.length > 0 && (
+            <details className="mt-2 text-xs">
+              <summary>
+                Pedido {lastOrder?.id.slice(-6)} • {lastTerms.length} parcela(s) no financeiro
+              </summary>
+              {lastTerms.map((part) => (
+                <p key={part.installmentNumber}>
+                  {part.installmentNumber}ª •{" "}
+                  {part.dueDate.slice(0, 10).split("-").reverse().join("/")} • {money(part.amount)}
+                </p>
+              ))}
+            </details>
+          )}
+          {lastOrder && !lastTerms.length && lastOrder.status !== "CANCELLED" && (
             <CardPaymentPanel key={lastOrder.id} orderId={lastOrder.id} />
           )}
 
@@ -411,7 +482,9 @@ function Vendas() {
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 className="erp-btn"
-                disabled={pixRequest.isPending || lastOrder.status === "CANCELLED"}
+                disabled={
+                  lastTerms.length > 0 || pixRequest.isPending || lastOrder.status === "CANCELLED"
+                }
                 onClick={() => pixRequest.mutate(lastOrder.id)}
               >
                 Gerar PIX do pedido
@@ -442,7 +515,12 @@ function Vendas() {
               <select
                 className="erp-input"
                 value={clientId}
-                onChange={(event) => setClientId(event.target.value)}
+                aria-label="Cliente"
+                onChange={(event) => {
+                  setClientId(event.target.value);
+                  setDates([]);
+                  setCount(1);
+                }}
               >
                 <option value="">Selecione</option>
 
@@ -460,6 +538,68 @@ function Vendas() {
           </div>
 
           <div className="mt-3 grid grid-cols-2 gap-2">
+            {deferred && (
+              <section className="col-span-2 space-y-2 text-xs" aria-label="Venda a prazo">
+                {credit.data && (
+                  <>
+                    <p>
+                      Disponível <strong>{money(credit.data.available)}</strong> de{" "}
+                      {money(credit.data.limit)} • Em aberto {money(credit.data.used)}
+                    </p>
+                    <Field label="Parcelas sem juros">
+                      <select
+                        aria-label="Parcelas sem juros"
+                        className="erp-input"
+                        value={count}
+                        onChange={(e) => setCount(Number(e.target.value))}
+                      >
+                        {Array.from({ length: 24 }, (_, i) => (
+                          <option key={i} value={i + 1}>
+                            {i + 1}x
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <div className="max-h-44 space-y-1 overflow-auto">
+                      {dueDates.map((day, i) => (
+                        <label key={i} className="flex items-center justify-between gap-1">
+                          <span>
+                            {i + 1}ª • {money(installmentCents(Math.max(0, cents), count, i) / 100)}
+                          </span>
+                          <input
+                            className="erp-input max-w-40"
+                            type="date"
+                            aria-label={"Vencimento " + (i + 1)}
+                            min={afterDays(credit.data!.today, 1)}
+                            value={day}
+                            onChange={(e) => {
+                              const next = [...dueDates];
+                              next[i] = e.target.value;
+                              setDates(next);
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {blockReason && (
+                  <p role="status" className="text-destructive">
+                    {blockReason}
+                  </p>
+                )}
+                {credit.isError && (
+                  <button className="erp-btn" onClick={() => credit.refetch()}>
+                    Atualizar crédito
+                  </button>
+                )}
+              </section>
+            )}
+            {createOrder.isError && (
+              <p className="col-span-2 text-destructive" role="alert">
+                {createOrder.error.message}
+              </p>
+            )}
             <button
               className="erp-btn"
               onClick={() => {
@@ -474,7 +614,12 @@ function Vendas() {
               className="erp-btn erp-btn-primary py-2 text-base font-bold"
               onClick={finish}
               disabled={
-                !cart.length || !clientId || createOrder.isPending || discount < 0 || discount > 100
+                Boolean(blockReason) ||
+                !cart.length ||
+                !clientId ||
+                createOrder.isPending ||
+                discount < 0 ||
+                discount > 100
               }
             >
               {createOrder.isPending ? "Gravando..." : "Finalizar (F10)"}

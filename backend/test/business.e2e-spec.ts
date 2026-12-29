@@ -303,6 +303,12 @@ suite('ERP business integration (disposable PostgreSQL)', () => {
       .send({ email: cashier.email, password });
     expect(login.status).toBe(200);
     const cashierCookies = login.headers['set-cookie'] as unknown as string[];
+    await request(app.getHttpServer() as Server)
+      .patch('/v1/clients/' + clientId)
+      .set('Origin', origin)
+      .set('Cookie', cashierCookies)
+      .send({ creditLimit: 1000 })
+      .expect(403);
     expect(
       (
         await request(app.getHttpServer() as Server)
@@ -391,6 +397,89 @@ suite('ERP business integration (disposable PostgreSQL)', () => {
     expect(
       (await call('post', '/invoices').send({ orderId: cancelled.id })).status,
     ).toBe(400);
+  });
+  it('reserves credit once, splits cents, releases on cancellation and blocks overdue balances', async () => {
+    await call('post', '/operations/purchases')
+      .send({
+        requestId: randomUUID(),
+        supplierName: 'Teste',
+        receiveNow: true,
+        items: [{ productId, quantity: 8, unitCost: 5 }],
+      })
+      .expect(201);
+    const terms = {
+      clientId,
+      paymentMethod: 'PRAZO',
+      items: [{ productId, quantity: 1 }],
+      dueDates: ['2099-01-10', '2099-02-10', '2099-03-10'],
+    };
+    const sell = (requestId = randomUUID()) =>
+      call('post', '/orders').send({ ...terms, requestId });
+    await sell().expect(400);
+    const limit = (creditLimit: number) =>
+      call('patch', '/clients/' + clientId)
+        .send({ creditLimit })
+        .expect(200);
+    await limit(10);
+    for (const dueDates of [
+      [],
+      ['2099-02-30'],
+      ['2000-01-01'],
+      ['2099-01-01', '2099-01-01'],
+    ])
+      await call('post', '/orders')
+        .send({ ...terms, requestId: randomUUID(), dueDates })
+        .expect(400);
+    const results = await Promise.all([sell(), sell()]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 400]);
+    const id = responseData(results.find((r) => r.status === 201)!).id;
+    await call('patch', '/orders/' + id + '/status')
+      .send({ status: 'CANCELLED' })
+      .expect(200);
+    const key = randomUUID();
+    const order = responseData(await sell(key).expect(201));
+    expect(responseData(await sell(key)).id).toBe(order.id);
+    await call('get', '/orders/' + order.id + '/pix').expect(400);
+    const rows = await db.financialTransaction.findMany({
+      where: { orderId: order.id },
+      orderBy: { installmentNumber: 'asc' },
+    });
+    expect(rows.map((row) => Number(row.amount))).toEqual([3.34, 3.33, 3.33]);
+    const first = rows[0].id;
+    await db.financialTransaction.update({
+      where: { id: first },
+      data: { dueDate: new Date('2020-01-01T12:00Z') },
+    });
+    const pay = (amount: number) =>
+      call('post', '/operations/payments')
+        .send({
+          requestId: randomUUID(),
+          financialTransactionId: first,
+          methodName: 'PIX',
+          amount,
+        })
+        .expect(201);
+    await pay(1);
+    const credit = () => call('get', '/orders/credit/' + clientId);
+    expect((await credit()).body).toMatchObject({
+      data: { available: '1', overdue: '2.34' },
+    });
+    const transactions = (await call('get', '/financial/transactions'))
+      .body as {
+      data: { id: string; status: string }[];
+    };
+    expect(transactions.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: first, status: 'OVERDUE' }),
+      ]),
+    );
+    await limit(100);
+    await sell().expect(400);
+    await pay(2.34);
+    expect((await credit()).body).toMatchObject({
+      data: { available: '93.34', overdue: '0' },
+    });
+    await sell().expect(201);
   });
   it('rotates refresh tokens and rejects reuse and untrusted login origins', async () => {
     expect(

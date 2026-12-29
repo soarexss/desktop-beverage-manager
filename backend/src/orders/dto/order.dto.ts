@@ -1,5 +1,5 @@
 import { OrderStatus as OrderStatusDto } from '@prisma/client';
-import { IsUUID, IsIn, ArrayMaxSize } from 'class-validator';
+import { Matches, IsUUID, IsIn, ArrayMaxSize } from 'class-validator';
 import { IsEntityId } from '../../common/dto/entity-id';
 import {
   ArrayMinSize,
@@ -30,6 +30,14 @@ export class CreateOrderDto {
 
   @IsIn(['DINHEIRO', 'PIX', 'CARTAO', 'PRAZO'])
   paymentMethod!: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(24)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { each: true })
+  dueDates?: string[];
+
   @IsEntityId()
   clientId!: string;
 
