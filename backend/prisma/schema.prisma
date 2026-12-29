@@ -235,6 +235,7 @@ model InventoryMovement {
 }
 
 model Order {
+  transmissions FiscalTransmission[]
   terminalCharges       TerminalCharge[]
   requestId             String?                @unique
   id                    String                 @id @default(cuid())
@@ -315,6 +316,31 @@ model FinancialTransaction {
   @@index([type, status, dueDate])
   @@index([orderId])
   @@index([clientId])
+}
+
+model FiscalTransmission {
+  id String @id @default(cuid())
+  orderId String
+  order Order @relation(fields:[orderId], references:[id], onDelete:Restrict)
+  environment String
+  model String
+  issuer String
+  reference String @unique
+  status String
+  message String?
+  payload Json
+  accessKey String?
+  protocol String?
+  xml String?
+  cancellationXml String?
+  danfePath String?
+  lease String?
+  leaseUntil DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([orderId,environment])
+  @@unique([environment,accessKey])
+  @@index([issuer,environment,model,status])
 }
 
 model Invoice {

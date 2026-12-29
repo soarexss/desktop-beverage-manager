@@ -193,9 +193,8 @@ function CompanyForm({ initial }: { initial: CompanyProfile | null }) {
       )}
       {save.isSuccess && <p role="status">Configuração salva.</p>}
       <p className="erp-panel p-3 text-sm">
-        Emissão fiscal ainda não habilitada. Este cadastro prepara a empresa, mas não calcula
-        impostos nem transmite NF-e/NFC-e. Credenciamento, certificado, CSC quando exigido, regras
-        de produtos e homologação fazem parte da próxima integração.
+        Configure o emitente na Focus NFe e confira a homologação em Notas fiscais. O cadastro
+        sozinho não autoriza a emissão.
       </p>
     </form>
   );

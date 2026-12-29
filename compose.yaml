@@ -26,6 +26,7 @@ services:
       HOST: 0.0.0.0
       PORT: 3001
       LOG_LEVEL: info
+      FOCUS_TEST_TOKEN: ${FOCUS_TEST_TOKEN:-}
       DATABASE_URL: ${DOCKER_DATABASE_URL:?Execute scripts/configure-docker.ps1}
       JWT_SECRET: ${JWT_SECRET:?Execute scripts/configure-docker.ps1}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Execute scripts/configure-docker.ps1}

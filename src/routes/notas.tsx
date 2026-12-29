@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Download, FileText, Send, Settings, X } from "lucide-react";
+import { FiscalIssue } from "@/components/fiscal-issue";
+import { useAuth } from "@/components/auth-context";
+import { FileText } from "lucide-react";
 import { Panel, StatusBadge, Field } from "@/components/erp";
 import { apiGet, apiPost } from "@/lib/api";
 import { datePt, money } from "@/lib/format";
@@ -23,6 +25,7 @@ type Invoice = {
 };
 
 type Order = {
+  status: string;
   id: string;
   totalAmount: string | number;
   client: { tradeName: string; document: string };
@@ -36,9 +39,16 @@ type Order = {
 
 function Notas() {
   const queryClient = useQueryClient();
-  const [orderId, setOrderId] = useState("");
+  const { user } = useAuth();
+  const cashier = user.role === "caixa";
+  const [orderId, setOrderId] = useState(() =>
+    typeof window === "undefined"
+      ? ""
+      : (new URLSearchParams(window.location.search).get("pedido") ?? ""),
+  );
 
   const invoices = useQuery({
+    enabled: !cashier,
     queryKey: ["invoices"],
     queryFn: () => apiGet<Invoice[]>("/invoices"),
   });
@@ -56,143 +66,96 @@ function Notas() {
     },
   });
 
-  const counts = {
-    authorized: (invoices.data ?? []).filter((invoice) => invoice.status === "AUTHORIZED").length,
-
-    processing: (invoices.data ?? []).filter(
-      (invoice) => invoice.status === "PROCESSING" || invoice.status === "PENDING",
-    ).length,
-
-    rejected: (invoices.data ?? []).filter((invoice) => invoice.status === "REJECTED").length,
-    cancelled: (invoices.data ?? []).filter((invoice) => invoice.status === "CANCELLED").length,
-  };
-
   return (
     <div className="grid grid-cols-12 gap-3">
-      <div className="col-span-12 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[
-          ["Autorizadas", counts.authorized, "success"],
-          ["Processando", counts.processing, "info"],
-          ["Rejeitadas", counts.rejected, "danger"],
-          ["Canceladas", counts.cancelled, "muted"],
-        ].map(([label, value, kind]) => (
-          <div key={label as string} className="erp-panel p-3">
-            <div className="text-[11px] font-semibold uppercase text-muted-foreground">{label}</div>
-            <div className="mt-1 flex items-end justify-between">
-              <div className="text-2xl font-bold tabular-nums">{value}</div>
-              <StatusBadge kind={kind as never}>NFe</StatusBadge>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <Panel
-        className="col-span-12 lg:col-span-7"
-        title="Registros fiscais"
-        actions={
-          <div className="flex gap-1.5">
-            <button
-              className="erp-btn erp-btn-primary"
-              onClick={() => orderId && createInvoice.mutate()}
-              disabled={!orderId || createInvoice.isPending}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              Registrar pendência fiscal
-            </button>
-          </div>
-        }
-        bodyClassName="p-0"
-      >
-        <table className="erp-table">
-          <thead>
-            <tr>
-              <th>Numero</th>
-              <th>Pedido</th>
-              <th>Destinatario</th>
-              <th>Emissao</th>
-              <th className="text-right">Valor</th>
-              <th>Status</th>
-              <th>Acoes</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {(invoices.data ?? []).map((invoice) => (
-              <tr key={invoice.id}>
-                <td className="font-mono">{invoice.number ?? invoice.id.slice(-8)}</td>
-                <td className="font-mono">{invoice.order.id.slice(-6)}</td>
-                <td>{invoice.order.client.tradeName}</td>
-                <td>{datePt(invoice.issuedAt)}</td>
-
-                <td className="text-right font-semibold tabular-nums">
-                  {money(invoice.order.totalAmount)}
-                </td>
-
-                <td>
-                  <StatusBadge
-                    kind={
-                      invoice.status === "REJECTED"
-                        ? "danger"
-                        : invoice.status === "AUTHORIZED"
-                          ? "success"
-                          : "info"
-                    }
-                  >
-                    {invoice.status}
-                  </StatusBadge>
-                </td>
-
-                <td>
-                  <div className="flex gap-0.5">
-                    <button
-                      disabled
-                      className="erp-btn px-1.5 py-0.5"
-                      title="XML indisponível sem provedor fiscal"
-                    >
-                      <Download className="h-3 w-3" />
-                    </button>
-
-                    <button
-                      className="erp-btn px-1.5 py-0.5"
-                      disabled
-                      title="DANFE indisponível sem provedor fiscal"
-                    >
-                      <FileText className="h-3 w-3" />
-                    </button>
-
-                    <button
-                      className="erp-btn px-1.5 py-0.5 text-destructive"
-                      disabled
-                      title="Cancelamento fiscal indisponível sem provedor fiscal"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                </td>
+      {!cashier && (
+        <Panel
+          className="col-span-12 lg:col-span-7"
+          title="Pendências internas e documentos de produção"
+          bodyClassName="overflow-x-auto p-0"
+        >
+          <table className="erp-table">
+            <thead>
+              <tr>
+                <th>Número / série</th>
+                <th>Pedido</th>
+                <th>Destinatario</th>
+                <th>Registro</th>
+                <th className="text-right">Valor</th>
+                <th>Status</th>
+                <th>Acoes</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </Panel>
+            </thead>
+
+            <tbody>
+              {(invoices.data ?? []).map((invoice) => (
+                <tr key={invoice.id}>
+                  <td className="font-mono">
+                    {invoice.accessKey
+                      ? Number(invoice.accessKey.slice(25, 34)) +
+                        " / " +
+                        Number(invoice.accessKey.slice(22, 25))
+                      : (invoice.number ?? "—")}
+                  </td>
+                  <td className="font-mono">{invoice.order.id.slice(-6)}</td>
+                  <td>{invoice.order.client.tradeName}</td>
+                  <td>{datePt(invoice.issuedAt)}</td>
+
+                  <td className="text-right font-semibold tabular-nums">
+                    {money(invoice.order.totalAmount)}
+                  </td>
+
+                  <td>
+                    <StatusBadge
+                      kind={
+                        invoice.status === "REJECTED"
+                          ? "danger"
+                          : invoice.status === "AUTHORIZED"
+                            ? "success"
+                            : "info"
+                      }
+                    >
+                      {
+                        {
+                          PENDING: "Pendente interna",
+                          AUTHORIZED: "Autorizada",
+                          PROCESSING: "Processando",
+                          REJECTED: "Rejeitada",
+                          CANCELLED: "Cancelada",
+                        }[invoice.status]
+                      }
+                    </StatusBadge>
+                  </td>
+
+                  <td>
+                    <button className="erp-btn" onClick={() => setOrderId(invoice.order.id)}>
+                      Selecionar
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+      )}
 
       <Panel className="col-span-12 lg:col-span-5" title="Preparação fiscal">
         <p role="status" className="mb-3 border p-3 text-sm">
-          Emissão fiscal indisponível: configure um provedor de NF-e/NFC-e antes de emitir. Estes
-          registros internos não são documentos fiscais autorizados.
+          Selecione o pedido e confira a emissão abaixo. Registrar pendência apenas organiza a fila
+          interna.
         </p>
 
         <Field label="Pedido vinculado">
           <select
             className="erp-input"
+            aria-label="Pedido vinculado"
             value={orderId}
             onChange={(event) => setOrderId(event.target.value)}
           >
             <option value="">Selecione um pedido</option>
 
             {(orders.data ?? [])
-              .filter(
-                (order) => !(invoices.data ?? []).some((invoice) => invoice.order.id === order.id),
-              )
+              .filter((order) => !["CANCELLED", "DRAFT"].includes(order.status))
               .map((order) => (
                 <option key={order.id} value={order.id}>
                   {order.id.slice(-6)} - {order.client.tradeName} - {money(order.totalAmount)}
@@ -236,17 +199,23 @@ function Notas() {
               </tbody>
             </table>
 
-            <button
-              className="erp-btn erp-btn-primary mt-3 w-full justify-center"
-              onClick={() => createInvoice.mutate()}
-              disabled={createInvoice.isPending}
-            >
-              <Send className="h-3.5 w-3.5" />
-              Criar nota pendente
-            </button>
+            {!cashier && !invoices.data?.some((i) => i.order.id === orderId) && (
+              <button
+                className="erp-btn mt-3"
+                onClick={() => createInvoice.mutate()}
+                disabled={createInvoice.isPending}
+              >
+                <FileText />
+                Registrar pendência interna
+              </button>
+            )}
           </>
         )}
+        {(orders.error || invoices.error || createInvoice.error) && (
+          <p role="alert">{(orders.error || invoices.error || createInvoice.error)?.message}</p>
+        )}
       </Panel>
+      <FiscalIssue order={selectedOrder} />
     </div>
   );
 }

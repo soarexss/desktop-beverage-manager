@@ -416,6 +416,12 @@ function Vendas() {
               >
                 Gerar PIX do pedido
               </button>
+              {["admin", "fiscal", "caixa"].includes(user.role) &&
+                lastOrder.status !== "CANCELLED" && (
+                  <a className="erp-btn" href={"/notas?pedido=" + encodeURIComponent(lastOrder.id)}>
+                    Emitir nota fiscal
+                  </a>
+                )}
               <button
                 className="erp-btn"
                 disabled={

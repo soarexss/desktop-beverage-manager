@@ -50,7 +50,7 @@ const modules = [
   { to: "/financeiro", label: "Financeiro", icon: Wallet, key: "F8" },
   { to: "/maquininhas", label: "Maquininhas", icon: Wallet, key: "" },
 
-  { to: "/notas", label: "Pendências fiscais", icon: FileText, key: "F9" },
+  { to: "/notas", label: "Notas fiscais", icon: FileText, key: "F9" },
 
   { to: "/relatorios", label: "Relatorios", icon: BarChart3, key: "F10" },
   { to: "/usuarios", label: "Usuarios", icon: ShieldCheck, key: "F11" },

@@ -27,7 +27,7 @@ Para produção use HTTPS e preferencialmente um proxy de mesma origem: frontend
 - Recebimentos parciais mantêm saldo pendente. O conector Point exige configuração OAuth, webhook HTTPS e homologação física; outras provedoras estão disponíveis para registro manual, sem TEF universal.
 - Cancelamento de pedido não pago repõe estoque e cancela títulos/comissões pendentes. Pedidos pagos ou com documento fiscal autorizado/em processamento exigem um fluxo de estorno/devolução, ainda pendente; não são cancelados silenciosamente.
 - Entregas podem ser atribuídas pelo administrador e avançadas pelo entregador responsável. A abertura de endereço em mapa externo é opcional; não há otimização automática de rota.
-- Fiscal: apenas pendências internas. NF-e/NFC-e, assinatura de XML, autorização, DANFE e cancelamento fiscal dependem de provedor próprio. Não confundir com NFS-e de serviços.
+- [Emissão de NF-e e NFC-e via Focus NFe](docs/FOCUS.md) em Notas fiscais ou pelo PDV. Homologação por CNPJ e modelo obrigatória para habilitar produção. Pendências internas não são transmitidas automaticamente.
 
 ## PIX e Validapay
 

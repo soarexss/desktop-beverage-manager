@@ -6,7 +6,7 @@
 - Sessão de navegador em cookies HttpOnly. JWT revalida usuário ativo, papel e sessionVersion; refresh é rotativo. Não restaurar tokens no localStorage.
 - PIX estático local paga a chave do lojista. Não confirma pagamento. Configuração no servidor; conferir banco antes da baixa manual.
 - Validapay: contrato/fluxo de integração em docs/OPERACAO_E_PAGAMENTOS.md. Não há gateway/webhook ativado nem credenciais reais. Confirmar modelo de conta recebedora antes de implementar.
-- Fiscal é pendência interna; não transmite NF-e/NFC-e nem autoriza documento. Integração e estornos/devoluções estão pendentes.
+- Saída fiscal via Focus NFe no PDV e em /notas. Migration 0007_focus separa FiscalTransmission por pedido e ambiente das pendências internas. Produção exige autorização prévia de teste por CNPJ/modelo e ativação do servidor. Consulta manual após retorno incerto. Credenciais apenas no servidor. Consulte docs/FOCUS.md. Testes com HTTP simulado, sem homologação real. Sem cálculo fiscal geral, contingência ou estorno automático.
 - Testes de negócio exigem TEST_DATABASE_URL em PostgreSQL descartável migrado. Nunca executar contra produção.
 - Migration 0001 teve somente BOM removido para funcionar em banco limpo; conferir histórico/checksum em ambientes antigos. 0004 é aditiva e revoga refresh antigo; não faz backfill de contas históricas.
 - Implantação, limites e evidências atuais: README.md, docs/OPERACAO_E_PAGAMENTOS.md e docs/VALIDACAO_E_PRONTIDAO.md. Documentação canônica e código atual prevalecem sobre esta memória.

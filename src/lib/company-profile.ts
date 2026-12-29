@@ -26,5 +26,5 @@ export type CompanyProfile = {
   pixMerchantName: string | null;
   pixMerchantCity: string | null;
   crt: string;
-  fiscalEmissionEnabled: false;
+  fiscalEmissionEnabled: boolean;
 };

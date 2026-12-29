@@ -5,6 +5,7 @@ import { pixPayload } from '../orders/pix.service';
 import { SaveCompanyProfileDto } from './company-profile.dto';
 import { normalizeCnpj, TAX_REGIMES, validCnpj } from './company-validation';
 
+import { productionReady } from '../invoices/focus.client';
 const profileFields = {
   id: true,
   legalName: true,
@@ -38,7 +39,15 @@ export class CompanyProfileService {
       ? {
           ...company,
           crt: TAX_REGIMES[company.taxRegime as keyof typeof TAX_REGIMES],
-          fiscalEmissionEnabled: false,
+          fiscalEmissionEnabled:
+            productionReady(company.document) &&
+            !!(await this.prisma.fiscalTransmission.count({
+              where: {
+                issuer: company.document,
+                environment: 'test',
+                protocol: { not: null },
+              },
+            })),
         }
       : null;
   }
@@ -70,10 +79,13 @@ export class CompanyProfileService {
       if (
         current &&
         current.document !== document &&
-        (await tx.fiscalImport.count({ where: { companyId: current.id } }))
+        ((await tx.fiscalImport.count({ where: { companyId: current.id } })) ||
+          (await tx.fiscalTransmission.count({
+            where: { issuer: current.document },
+          })))
       ) {
         throw new BadRequestException(
-          'Empresa com notas importadas: utilize outra instância para outro CNPJ',
+          'Empresa com histórico fiscal: utilize outra instância para outro CNPJ',
         );
       }
       const sameDocument = await tx.company.findUnique({ where: { document } });

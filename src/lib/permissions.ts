@@ -9,7 +9,7 @@ const routes: Record<string, string[]> = {
   "/clientes": ["admin", "caixa", "vendedor"],
   "/entregas": ["admin", "entregador"],
   "/financeiro": ["admin", "caixa", "financeiro"],
-  "/notas": ["admin", "fiscal", "financeiro"],
+  "/notas": ["caixa", "admin", "fiscal", "financeiro"],
   "/relatorios": ["admin", "financeiro"],
   "/usuarios": ["admin"],
   "/ajuda": [

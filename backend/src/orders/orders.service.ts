@@ -273,6 +273,13 @@ export class OrdersService {
           );
         if (
           order.payments.length ||
+          (await tx.fiscalTransmission.count({
+            where: {
+              orderId: id,
+              environment: 'production',
+              status: { notIn: ['CANCELLED', 'REJECTED'] },
+            },
+          })) ||
           (order.invoice &&
             ['PROCESSING', 'AUTHORIZED'].includes(order.invoice.status))
         )

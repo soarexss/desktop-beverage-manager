@@ -32,7 +32,7 @@ O CFOP de saída do fornecedor fica no XML e na revisão; não é copiado como C
 - Quantidade em estoque tem até três casas decimais; fator até seis. Custo unitário é valor dos produtos dividido pela quantidade convertida, arredondado a centavos. Não há rateio de frete, seguro, impostos ou crédito tributário no custo. O XML integral é preservado para conciliação.
 - Um vencimento/título pelo valor integral. Parcelas de `cobr/dup`, pagamentos já feitos ao fornecedor, adiantamentos, despesas acessórias e créditos tributários não são lançados automaticamente.
 - Um lote por item, quando informado; quantidade do lote deve corresponder à comercial. Produto que exige rastreio sem lote/validade no XML é rejeitado. Múltiplos lotes exigem fluxo específico. FEFO e baixa de venda por lote continuam pendentes.
-- Não há alteração de compra importada, recebimento parcial, devolução/cancelamento fiscal, captura automática de XML por chave/NSU nem emissão de NF-e/NFC-e nesta entrega.
+- Não há alteração de compra importada, recebimento parcial, devolução/cancelamento fiscal, captura automática de XML por chave/NSU nesta etapa de entrada. Para emissão de saída consulte [Focus NFe](FOCUS.md).
 - CNPJ operacional não pode ser trocado depois de importar documentos. O cadastro Company/Branch continua sem isolamento multiempresa; cada cliente deve ter sua instância/banco.
 
 ## Pix e Validapay
