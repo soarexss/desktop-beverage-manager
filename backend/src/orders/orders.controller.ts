@@ -4,7 +4,11 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
-import { CreateOrderDto, UpdateOrderStatusDto } from './dto/order.dto';
+import {
+  CreateOrderDto,
+  ReverseOrderDto,
+  UpdateOrderStatusDto,
+} from './dto/order.dto';
 import { OrdersService } from './orders.service';
 
 @Controller('orders')
@@ -59,6 +63,16 @@ export class OrdersController {
   @Roles(Role.ADMIN, Role.VENDEDOR, Role.CAIXA)
   create(@Body() dto: CreateOrderDto, @CurrentUser() user: AuthenticatedUser) {
     return this.ordersService.create(dto, user);
+  }
+
+  @Post(':id/reversal')
+  @Roles(Role.ADMIN, Role.FINANCEIRO)
+  reverse(
+    @Param('id') id: string,
+    @Body() dto: ReverseOrderDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.ordersService.reverse(id, dto, user);
   }
 
   @Patch(':id/status')

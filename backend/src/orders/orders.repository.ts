@@ -38,6 +38,14 @@ export class OrdersRepository {
         },
         delivery: true,
         invoice: true,
+        reversal: {
+          select: {
+            id: true,
+            refundAmount: true,
+            refundTitleId: true,
+            createdAt: true,
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -64,6 +72,14 @@ export class OrdersRepository {
         },
         delivery: true,
         invoice: true,
+        reversal: {
+          select: {
+            id: true,
+            refundAmount: true,
+            refundTitleId: true,
+            createdAt: true,
+          },
+        },
       },
     });
   }

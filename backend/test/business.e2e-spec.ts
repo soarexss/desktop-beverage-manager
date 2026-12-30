@@ -481,6 +481,115 @@ suite('ERP business integration (disposable PostgreSQL)', () => {
     });
     await sell().expect(201);
   });
+  it('shares stock across packaging and settles a full return after a partial receipt', async () => {
+    await call('patch', '/products/' + productId)
+      .send({
+        wholesalePrice: 8,
+        packages: {
+          FD: { units: 6, retail: 54, wholesale: 45 },
+          CX: { units: 12, retail: 100, wholesale: 85 },
+        },
+      })
+      .expect(200);
+    const netStock = async () =>
+      (await db.inventoryMovement.findMany({ where: { productId } })).reduce(
+        (sum, m) => sum + (m.type === 'OUTBOUND' ? -1 : 1) * Number(m.quantity),
+        0,
+      );
+    const before = await netStock();
+    const purchase = responseData(
+      await call('post', '/operations/purchases')
+        .send({
+          requestId: randomUUID(),
+          supplierName: 'Fornecedor embalagens',
+          receiveNow: false,
+          items: [{ productId, quantity: 2, packaging: 'CX', unitCost: 60 }],
+        })
+        .expect(201),
+    );
+    await call('patch', '/products/' + productId)
+      .send({
+        packages: {
+          FD: { units: 6, retail: 54, wholesale: 45 },
+          CX: { units: 10, retail: 100, wholesale: 85 },
+        },
+      })
+      .expect(200);
+    await call('patch', '/operations/purchases/' + purchase.id + '/receive')
+      .send({})
+      .expect(200);
+    expect(await netStock()).toBe(before + 24);
+    const sell = (items: object[]) =>
+      call('post', '/orders').send({
+        requestId: randomUUID(),
+        clientId,
+        paymentMethod: 'PIX',
+        items,
+      });
+    const current = await netStock();
+    await sell([
+      { productId, quantity: current },
+      { productId, quantity: 1, packaging: 'FD' },
+    ]).expect(400);
+    await sell([{ productId, quantity: 1.5, packaging: 'FD' }]).expect(400);
+    const sale = responseData(
+      await sell([
+        { productId, quantity: 1, packaging: 'FD', priceTier: 'WHOLESALE' },
+        { productId, quantity: 1 },
+      ]).expect(201),
+    );
+    expect(await netStock()).toBe(current - 7);
+    const title = await db.financialTransaction.findFirstOrThrow({
+      where: { orderId: sale.id },
+    });
+    expect(Number(title.amount)).toBe(55);
+    const pay = (id: string, amount: number) =>
+      call('post', '/operations/payments')
+        .send({
+          requestId: randomUUID(),
+          financialTransactionId: id,
+          amount,
+          methodName: 'PIX',
+        })
+        .expect(201);
+    await pay(title.id, 19);
+    await call('patch', '/products/' + productId)
+      .send({ packages: {} })
+      .expect(200);
+    const payload = {
+      requestId: randomUUID(),
+      reason: 'Mercadoria devolvida integralmente',
+    };
+    const reverse = () =>
+      call('post', '/orders/' + sale.id + '/reversal').send(payload);
+    await Promise.all([reverse().expect(201), reverse().expect(201)]);
+    expect(await netStock()).toBe(current);
+    expect(
+      (
+        await db.financialTransaction.findUniqueOrThrow({
+          where: { id: title.id },
+        })
+      ).status,
+    ).toBe('CANCELLED');
+    const reversal = await db.orderReversal.findUniqueOrThrow({
+      where: { orderId: sale.id },
+      include: { refundTitle: true },
+    });
+    expect(Number(reversal.refundAmount)).toBe(19);
+    expect(reversal.refundTitle).toMatchObject({
+      type: 'PAYABLE',
+      status: 'PENDING',
+    });
+    await pay(reversal.refundTitleId!, 19);
+    expect(
+      (
+        await db.financialTransaction.findUniqueOrThrow({
+          where: { id: reversal.refundTitleId! },
+        })
+      ).status,
+    ).toBe('PAID');
+    expect(await db.payment.count({ where: { orderId: sale.id } })).toBe(1);
+  });
   it('rotates refresh tokens and rejects reuse and untrusted login origins', async () => {
     expect(
       (

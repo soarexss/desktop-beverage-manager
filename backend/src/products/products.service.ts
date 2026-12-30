@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
-import { AuditService } from "../audit/audit.service";
-import { AuthenticatedUser } from "../common/interfaces/authenticated-user.interface";
-import { CreateProductDto, UpdateProductDto } from "./dto/product.dto";
-import { ProductsRepository } from "./products.repository";
+import { instanceToPlain } from 'class-transformer';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service';
+import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
+import { CreateProductDto, UpdateProductDto } from './dto/product.dto';
+import { ProductsRepository } from './products.repository';
 
 @Injectable()
 export class ProductsService {
@@ -19,18 +20,21 @@ export class ProductsService {
     const product = await this.productsRepository.findById(id);
 
     if (!product) {
-      throw new NotFoundException("Product not found");
+      throw new NotFoundException('Product not found');
     }
 
     return product;
   }
 
   async create(dto: CreateProductDto, user: AuthenticatedUser) {
-    const product = await this.productsRepository.create({ ...dto });
+    const product = await this.productsRepository.create({
+      ...dto,
+      packages: dto.packages ? instanceToPlain(dto.packages) : undefined,
+    });
     await this.auditService.logAction({
       actorId: user.sub,
-      action: "products.create",
-      entityType: "product",
+      action: 'products.create',
+      entityType: 'product',
       entityId: product.id,
     });
     return product;
@@ -38,11 +42,14 @@ export class ProductsService {
 
   async update(id: string, dto: UpdateProductDto, user: AuthenticatedUser) {
     await this.findOne(id);
-    const product = await this.productsRepository.update(id, { ...dto });
+    const product = await this.productsRepository.update(id, {
+      ...dto,
+      packages: dto.packages ? instanceToPlain(dto.packages) : undefined,
+    });
     await this.auditService.logAction({
       actorId: user.sub,
-      action: "products.update",
-      entityType: "product",
+      action: 'products.update',
+      entityType: 'product',
       entityId: id,
     });
     return product;
@@ -53,10 +60,10 @@ export class ProductsService {
     await this.productsRepository.remove(id);
     await this.auditService.logAction({
       actorId: user.sub,
-      action: "products.delete",
-      entityType: "product",
+      action: 'products.delete',
+      entityType: 'product',
       entityId: id,
     });
-    return { message: "Product removed" };
+    return { message: 'Product removed' };
   }
 }

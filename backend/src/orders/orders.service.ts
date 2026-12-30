@@ -1,3 +1,5 @@
+import { packFor } from '../products/packaging';
+import { reverseOrder } from './reverse-order';
 import { businessDay, creditSummary, schedule } from './credit';
 import { Prisma, OrderStatus } from '@prisma/client';
 
@@ -14,7 +16,11 @@ import { PrismaService } from '../database/prisma.service';
 import { Role } from '../common/enums/role.enum';
 import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
 
-import { CreateOrderDto, UpdateOrderStatusDto } from './dto/order.dto';
+import {
+  CreateOrderDto,
+  ReverseOrderDto,
+  UpdateOrderStatusDto,
+} from './dto/order.dto';
 import { OrdersRepository } from './orders.repository';
 
 @Injectable()
@@ -92,8 +98,15 @@ export class OrdersService {
         throw new ForbiddenException();
 
       if (
-        new Set(dto.items.map((item) => item.productId)).size !==
-        dto.items.length
+        new Set(
+          dto.items.map((item) =>
+            [
+              item.productId,
+              item.packaging ?? 'UN',
+              item.priceTier ?? 'RETAIL',
+            ].join(':'),
+          ),
+        ).size !== dto.items.length
       )
         throw new BadRequestException('Agrupe produtos repetidos no carrinho');
 
@@ -104,24 +117,50 @@ export class OrdersService {
         },
       });
 
-      if (products.length !== dto.items.length)
+      if (
+        products.length !==
+        new Set(dto.items.map((item) => item.productId)).size
+      )
         throw new BadRequestException('Produto indisponível');
 
       const map = new Map(products.map((product) => [product.id, product]));
 
+      const stock = new Map<string, Prisma.Decimal>();
       let subtotal = new Prisma.Decimal(0);
-
+      const lines: (Prisma.OrderItemUncheckedCreateWithoutOrderInput & {
+        unitsPerPackage: number;
+        quantity: number;
+      })[] = [];
       for (const item of dto.items) {
         const product = map.get(item.productId)!;
-
-        if ((await stockInTransaction(tx, product.id)).lessThan(item.quantity))
+        const packaging = item.packaging ?? 'UN';
+        const priceTier = item.priceTier ?? 'RETAIL';
+        const pack = packFor(product, packaging, item.quantity);
+        const unitPrice =
+          priceTier === 'WHOLESALE' ? pack.wholesale : pack.retail;
+        if (unitPrice == null)
           throw new BadRequestException(
-            `Estoque insuficiente: ${product.name}`,
+            'Preço de atacado não cadastrado: ' + product.name,
           );
-
-        subtotal = subtotal.plus(
-          product.price.mul(item.quantity).toDecimalPlaces(2),
-        );
+        const units = new Prisma.Decimal(item.quantity).mul(pack.units);
+        const available =
+          stock.get(product.id) ?? (await stockInTransaction(tx, product.id));
+        if (available.lt(units))
+          throw new BadRequestException(
+            'Estoque insuficiente: ' + product.name,
+          );
+        stock.set(product.id, available.minus(units));
+        const totalPrice = unitPrice.mul(item.quantity).toDecimalPlaces(2);
+        subtotal = subtotal.plus(totalPrice);
+        lines.push({
+          productId: product.id,
+          quantity: item.quantity,
+          unitsPerPackage: pack.units,
+          packaging,
+          priceTier,
+          unitPrice,
+          totalPrice,
+        });
       }
 
       const discount = new Prisma.Decimal(
@@ -159,25 +198,19 @@ export class OrdersService {
           notes: dto.notes,
 
           items: {
-            create: dto.items.map((item) => ({
-              productId: item.productId,
-              quantity: item.quantity,
-              unitPrice: map.get(item.productId)!.price,
-              totalPrice: map
-                .get(item.productId)!
-                .price.mul(item.quantity)
-                .toDecimalPlaces(2),
-            })),
+            create: lines,
           },
         },
       });
 
-      for (const item of dto.items)
+      for (const item of lines)
         await tx.inventoryMovement.create({
           data: {
             productId: item.productId,
             type: 'OUTBOUND',
-            quantity: item.quantity,
+            quantity: new Prisma.Decimal(item.quantity).mul(
+              item.unitsPerPackage,
+            ),
             unitCost: map.get(item.productId)!.cost,
             reason: `Order ${created.id}`,
             createdById: user.sub,
@@ -270,6 +303,14 @@ export class OrdersService {
     return this.findOne(order.id, user);
   }
 
+  async reverse(id: string, dto: ReverseOrderDto, user: AuthenticatedUser) {
+    await this.findOne(id, user);
+    await serializable(this.prisma, (tx) =>
+      reverseOrder(tx, id, dto, user.sub),
+    );
+    return this.findOne(id, user);
+  }
+
   async updateStatus(
     id: string,
     dto: UpdateOrderStatusDto,
@@ -334,7 +375,7 @@ export class OrdersService {
             data: {
               productId: item.productId,
               type: 'INBOUND',
-              quantity: item.quantity,
+              quantity: item.quantity.mul(item.unitsPerPackage),
               reason: `Cancelamento ${id}`,
               createdById: user.sub,
             },

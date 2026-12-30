@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useMemo, useState } from "react";
 import { Filter, Package, Plus, RefreshCw, Save } from "lucide-react";
 import { Panel, StatusBadge, Field } from "@/components/erp";
-import { apiGet, apiPost } from "@/lib/api";
+import { apiGet, apiPost, apiPatch } from "@/lib/api";
+import { packCodes, packLabels, type Packages } from "@/lib/packaging";
 import { dateTimePt, money, numberPt } from "@/lib/format";
 
 export const Route = createFileRoute("/estoque")({ component: Estoque });
@@ -16,6 +17,8 @@ type Product = {
   name: string;
   price: string | number;
   cost: string | number;
+  wholesalePrice?: string | null;
+  packages?: Packages;
   minStock: number;
   maxStock?: number | null;
   trackBatch: boolean;
@@ -47,6 +50,7 @@ type RegistryEntry = {
 function Estoque() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const [packProduct, setPackProduct] = useState<Product>();
   const [search, setSearch] = useState("");
   const [form, setForm] = useState({
     sku: "",
@@ -99,6 +103,22 @@ function Estoque() {
         unitId: "",
       });
       queryClient.invalidateQueries({ queryKey: ["products"] });
+    },
+  });
+
+  const savePackages = useMutation({
+    mutationFn: ({
+      id,
+      packages,
+      wholesalePrice,
+    }: {
+      id: string;
+      packages: Packages;
+      wholesalePrice: number | null;
+    }) => apiPatch("/products/" + id, { packages, wholesalePrice }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+      setPackProduct(undefined);
     },
   });
 
@@ -210,7 +230,21 @@ function Estoque() {
                 return (
                   <tr key={product.id}>
                     <td className="font-mono text-[11.5px]">{product.barcode ?? product.sku}</td>
-                    <td className="font-medium">{product.name}</td>
+                    <td className="font-medium">
+                      {product.name}
+                      {["admin", "estoquista", "compras"].includes(user.role) && (
+                        <button
+                          type="button"
+                          className="erp-btn ml-1"
+                          onClick={() => {
+                            savePackages.reset();
+                            setPackProduct(product);
+                          }}
+                        >
+                          Embalagens
+                        </button>
+                      )}
+                    </td>
                     <td>{group}</td>
                     <td className="text-right tabular-nums font-semibold">{numberPt(stock, 3)}</td>
                     <td className="text-right tabular-nums">{money(product.cost)}</td>
@@ -228,6 +262,101 @@ function Estoque() {
         </div>
       </Panel>
 
+      {packProduct && (
+        <Panel className="col-span-12" title={"Embalagens e preços · " + packProduct.name}>
+          <form
+            className="space-y-2"
+            key={packProduct.id}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              const optional = (key: string) =>
+                data.get(key) === "" ? undefined : Number(data.get(key));
+              const packages: Packages = {};
+              for (const code of packCodes) {
+                const units = optional(code + "units"),
+                  retail = optional(code + "retail");
+                if (
+                  units !== undefined ||
+                  retail !== undefined ||
+                  optional(code + "wholesale") !== undefined
+                )
+                  packages[code] = {
+                    units: units ?? 0,
+                    retail: retail ?? -1,
+                    wholesale: optional(code + "wholesale"),
+                  };
+              }
+              savePackages.mutate({
+                id: packProduct.id,
+                packages,
+                wholesalePrice: optional("wholesale") ?? null,
+              });
+            }}
+          >
+            <p className="text-xs">
+              Varejo por unidade {money(packProduct.price)}. Deixe os três campos vazios para
+              desativar uma embalagem.
+            </p>
+            <label className="block">
+              Atacado por unidade
+              <input
+                className="erp-input"
+                name="wholesale"
+                type="number"
+                min="0"
+                step="0.01"
+                defaultValue={packProduct.wholesalePrice ?? ""}
+              />
+            </label>
+            {packCodes.map((code) => (
+              <fieldset className="grid gap-2 sm:grid-cols-3" key={code}>
+                <legend>{packLabels[code]}</legend>
+                <label>
+                  Unidades
+                  <input
+                    className="erp-input"
+                    type="number"
+                    min="2"
+                    max="10000"
+                    name={code + "units"}
+                    defaultValue={packProduct.packages?.[code]?.units}
+                  />
+                </label>
+                <label>
+                  Varejo por embalagem
+                  <input
+                    className="erp-input"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    name={code + "retail"}
+                    defaultValue={packProduct.packages?.[code]?.retail}
+                  />
+                </label>
+                <label>
+                  Atacado por embalagem
+                  <input
+                    className="erp-input"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    name={code + "wholesale"}
+                    defaultValue={packProduct.packages?.[code]?.wholesale}
+                  />
+                </label>
+              </fieldset>
+            ))}
+            {savePackages.isError && <p role="alert">{savePackages.error.message}</p>}
+            <button className="erp-btn erp-btn-primary" disabled={savePackages.isPending}>
+              Salvar embalagens
+            </button>
+            <button type="button" className="erp-btn" onClick={() => setPackProduct(undefined)}>
+              Fechar
+            </button>
+          </form>
+        </Panel>
+      )}
       <Panel className="col-span-12 lg:col-span-4" title="Cadastro de produto">
         <form className="space-y-2" onSubmit={submit}>
           <fieldset

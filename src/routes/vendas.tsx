@@ -22,6 +22,7 @@ import { Panel, Field, StatusBadge } from "@/components/erp";
 
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 
+import { packLabels, packCodes, type PackCode, type Packages } from "@/lib/packaging";
 import { money } from "@/lib/format";
 
 export const Route = createFileRoute("/vendas")({ component: Vendas });
@@ -36,6 +37,8 @@ type Product = {
 
   name: string;
   price: string | number;
+  wholesalePrice?: string | null;
+  packages?: Packages;
 };
 
 type Client = {
@@ -44,6 +47,7 @@ type Client = {
 };
 
 type Order = {
+  reversal?: { refundAmount: string; refundTitleId?: string } | null;
   financialTransactions?: { installmentNumber: number; dueDate: string; amount: string }[];
   id: string;
   totalAmount: string | number;
@@ -62,6 +66,9 @@ type PixCode = {
 
 type CartItem = Product & {
   qty: number;
+  key: string;
+  packaging: PackCode;
+  priceTier: "RETAIL" | "WHOLESALE";
 };
 
 function Vendas() {
@@ -81,6 +88,8 @@ function Vendas() {
   const [discount, setDiscount] = useState(0);
   const [clientId, setClientId] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("PIX");
+  const [wholesale, setWholesale] = useState(false);
+  const [returnOrder, setReturnOrder] = useState<{ id: string; requestId: string }>();
   const [lastOrder, setLastOrder] = useState<Order | null>(null);
 
   const products = useQuery({
@@ -136,6 +145,8 @@ function Vendas() {
         items: cart.map((item) => ({
           productId: item.id,
           quantity: item.qty,
+          packaging: item.packaging,
+          priceTier: item.priceTier,
         })),
         notes: `Pagamento: ${paymentMethod}`,
       }),
@@ -159,25 +170,47 @@ function Vendas() {
     },
   });
 
-  const add = (product: Product) => {
+  const reverse = useMutation({
+    mutationFn: ({ id, requestId, reason }: { id: string; requestId: string; reason: string }) =>
+      apiPost<Order>(`/orders/${id}/reversal`, { requestId, reason }),
+    onSuccess: (order) => {
+      setLastOrder(order);
+      setReturnOrder(undefined);
+      setPix(null);
+      void queryClient.invalidateQueries();
+    },
+  });
+
+  const add = (product: Product, packaging: PackCode = "UN") => {
+    const pack = packaging === "UN" ? null : product.packages?.[packaging];
+    const price = wholesale
+      ? pack
+        ? pack.wholesale
+        : product.wholesalePrice
+      : pack
+        ? pack.retail
+        : product.price;
+    if (price == null) return;
+    const priceTier = wholesale ? "WHOLESALE" : "RETAIL";
+    const key = [product.id, packaging, priceTier].join(":");
     setLastOrder(null);
     setPix(null);
     setCart((current) => {
-      const found = current.find((item) => item.id === product.id);
+      const found = current.find((item) => item.key === key);
       return found
-        ? current.map((item) => (item.id === product.id ? { ...item, qty: item.qty + 1 } : item))
-        : [...current, { ...product, qty: 1 }];
+        ? current.map((item) => (item.key === key ? { ...item, qty: item.qty + 1 } : item))
+        : [...current, { ...product, qty: 1, key, packaging, priceTier, price }];
     });
   };
 
   const inc = (id: string, delta: number) =>
     setCart((current) =>
       current.map((item) =>
-        item.id === id ? { ...item, qty: Math.max(1, item.qty + delta) } : item,
+        item.key === id ? { ...item, qty: Math.max(1, item.qty + delta) } : item,
       ),
     );
 
-  const rm = (id: string) => setCart((current) => current.filter((item) => item.id !== id));
+  const rm = (id: string) => setCart((current) => current.filter((item) => item.key !== id));
 
   function finish() {
     if (
@@ -268,23 +301,54 @@ function Vendas() {
             placeholder="Bipar codigo de barras ou buscar produto... (F2)"
           />
         </div>
+        <label className="flex gap-2 p-2 text-sm">
+          <input
+            type="checkbox"
+            checked={wholesale}
+            onChange={(event) => setWholesale(event.target.checked)}
+          />{" "}
+          Usar preços de atacado
+        </label>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
           {visibleProducts.map((product) => (
-            <button
-              key={product.id}
-              onClick={() => add(product)}
-              className="erp-panel flex flex-col items-start gap-1 p-2.5 text-left transition hover:border-accent hover:shadow-md"
-            >
-              <div className="grid h-12 w-full place-items-center rounded bg-muted text-lg font-bold text-accent">
-                BEV
-              </div>
+            <div key={product.id} className="erp-panel">
+              <button
+                disabled={wholesale && product.wholesalePrice == null}
+                onClick={() => add(product)}
+                className="erp-panel flex flex-col items-start gap-1 p-2.5 text-left transition hover:border-accent hover:shadow-md"
+              >
+                <div className="grid h-12 w-full place-items-center rounded bg-muted text-lg font-bold text-accent">
+                  BEV
+                </div>
 
-              <div className="text-[12px] font-semibold leading-tight">{product.name}</div>
+                <div className="text-[12px] font-semibold leading-tight">{product.name}</div>
 
-              <div className="text-[13px] font-bold text-accent tabular-nums">
-                {money(product.price)}
+                <div className="text-[13px] font-bold text-accent tabular-nums">
+                  {wholesale && product.wholesalePrice == null
+                    ? "Sem preço de atacado"
+                    : money(wholesale ? product.wholesalePrice : product.price)}
+                </div>
+              </button>
+              <div className="flex flex-wrap gap-1 p-1">
+                {packCodes.map((code) => {
+                  const pack = product.packages?.[code];
+                  const price = wholesale ? pack?.wholesale : pack?.retail;
+                  return (
+                    pack && (
+                      <button
+                        className="erp-btn text-xs"
+                        key={code}
+                        disabled={price == null}
+                        onClick={() => add(product, code)}
+                      >
+                        {packLabels[code]} ({pack.units}) ·{" "}
+                        {price == null ? "Sem preço" : money(price)}
+                      </button>
+                    )
+                  );
+                })}
               </div>
-            </button>
+            </div>
           ))}
         </div>
       </Panel>
@@ -312,19 +376,20 @@ function Vendas() {
 
               <tbody>
                 {cart.map((item) => (
-                  <tr key={item.id}>
+                  <tr key={item.key}>
                     <td>
                       <div className="text-[12px] font-semibold">{item.name}</div>
 
                       <div className="text-[11px] text-muted-foreground tabular-nums">
-                        {money(item.price)}/un
+                        {money(item.price)} · {packLabels[item.packaging]} ·{" "}
+                        {item.priceTier === "WHOLESALE" ? "Atacado" : "Varejo"}
                       </div>
                     </td>
                     <td>
                       <div className="flex items-center justify-center gap-1">
                         <button
                           aria-label={`Diminuir ${item.name}`}
-                          onClick={() => inc(item.id, -1)}
+                          onClick={() => inc(item.key, -1)}
                           className="erp-btn px-1 py-0.5"
                         >
                           <Minus className="h-3 w-3" />
@@ -336,7 +401,7 @@ function Vendas() {
 
                         <button
                           aria-label={`Aumentar ${item.name}`}
-                          onClick={() => inc(item.id, 1)}
+                          onClick={() => inc(item.key, 1)}
                           className="erp-btn px-1 py-0.5"
                         >
                           <Plus className="h-3 w-3" />
@@ -350,7 +415,7 @@ function Vendas() {
                     <td>
                       <button
                         aria-label={`Remover ${item.name}`}
-                        onClick={() => rm(item.id)}
+                        onClick={() => rm(item.key)}
                         className="text-destructive hover:text-destructive/70"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -455,6 +520,68 @@ function Vendas() {
                 </p>
               ))}
             </details>
+          )}
+          {lastOrder &&
+            ["admin", "financeiro"].includes(user.role) &&
+            ["CONFIRMED", "COMPLETED"].includes(lastOrder.status) &&
+            !lastOrder.reversal &&
+            (returnOrder?.id === lastOrder.id ? (
+              <form
+                className="mt-2 space-y-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  reverse.mutate({
+                    ...returnOrder,
+                    reason: String(new FormData(event.currentTarget).get("reason")),
+                  });
+                }}
+              >
+                <p className="text-xs">
+                  Confirme que toda a mercadoria voltou ao estoque. O valor recebido será lançado em
+                  Contas a pagar.
+                </p>
+                <label>
+                  Motivo
+                  <input
+                    className="erp-input"
+                    name="reason"
+                    minLength={5}
+                    maxLength={500}
+                    required
+                  />
+                </label>
+                <button className="erp-btn" disabled={reverse.isPending}>
+                  Confirmar devolução integral
+                </button>
+                <button
+                  type="button"
+                  className="erp-btn"
+                  disabled={reverse.isPending}
+                  onClick={() => setReturnOrder(undefined)}
+                >
+                  Voltar
+                </button>
+                {reverse.isError && <p role="alert">{reverse.error.message}</p>}
+              </form>
+            ) : (
+              <button
+                className="erp-btn mt-2"
+                onClick={() => {
+                  reverse.reset();
+                  setReturnOrder({ id: lastOrder.id, requestId: crypto.randomUUID() });
+                }}
+              >
+                Devolver venda
+              </button>
+            ))}
+          {lastOrder?.reversal && (
+            <p role="status" className="mt-2">
+              Venda devolvida.{" "}
+              {lastOrder.reversal.refundTitleId &&
+                "Estorno gerado em Contas a pagar de " +
+                  money(lastOrder.reversal.refundAmount) +
+                  "."}
+            </p>
           )}
           {lastOrder && !lastTerms.length && lastOrder.status !== "CANCELLED" && (
             <CardPaymentPanel key={lastOrder.id} orderId={lastOrder.id} />

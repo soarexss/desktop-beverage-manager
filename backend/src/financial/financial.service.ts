@@ -73,13 +73,14 @@ export class FinancialService {
     return serializable(this.prisma, async (tx) => {
       const existing = await tx.financialTransaction.findUnique({
         where: { id },
-        include: { payments: true },
+        include: { payments: true, refundFor: true },
       });
       if (!existing) throw new NotFoundException('Título não encontrado');
       if (
         dto.orderId ||
         existing.orderId ||
         existing.purchaseOrderId ||
+        existing.refundFor ||
         dto.status === 'PAID' ||
         existing.status === 'PAID' ||
         existing.status === 'CANCELLED' ||

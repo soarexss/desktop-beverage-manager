@@ -1,5 +1,7 @@
 # Contexto do projeto
 
+- Migration 0009 adiciona embalagens UN/FD/CX e preços de atacado e varejo sobre estoque unitário. Itens gravam conversão histórica. Devolução integral gera trilha própria e estorno a pagar quando houve recebimento. Baixa usa o financeiro existente após conferência externa.
+
 - Crédito no PDV web (0008_installments). Limite administrativo do cliente, parcelas em FinancialTransaction, baixa por título, atraso calculado em Brasília e reserva serializável. Regras e contrato no README. Títulos legados sem classificação permanecem fora do limite.
 
 - ERP React 19/TanStack + NestJS 11/Prisma 6/PostgreSQL 16. Preservar identidade visual e módulos existentes.

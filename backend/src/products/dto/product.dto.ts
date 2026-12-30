@@ -1,12 +1,17 @@
-import { PartialType } from "@nestjs/swagger";
+import { Type } from 'class-transformer';
+import { PackagesDto } from '../packaging';
+import { PartialType } from '@nestjs/swagger';
 import {
   IsBoolean,
+  IsObject,
+  ValidateNested,
+  Max,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
   Min,
-} from "class-validator";
+} from 'class-validator';
 
 export class CreateProductDto {
   @IsString()
@@ -58,6 +63,18 @@ export class CreateProductDto {
   @IsNumber()
   @Min(0)
   price!: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(9999999999.99)
+  wholesalePrice?: number | null;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => PackagesDto)
+  packages?: PackagesDto;
 
   @IsNumber()
   @Min(0)

@@ -4,12 +4,14 @@ import { FormEvent, useMemo, useState } from "react";
 import { ClipboardList, PackageCheck, Plus, RefreshCw } from "lucide-react";
 import { Panel, Field, StatusBadge } from "@/components/erp";
 import { NfeImportPanel } from "@/components/nfe-import-panel";
+import { packCodes, packLabels, type PackCode, type Packages } from "@/lib/packaging";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import { datePt, money, numberPt } from "@/lib/format";
 
 export const Route = createFileRoute("/compras")({ component: Compras });
 
 type Product = {
+  packages?: Packages;
   id: string;
   sku: string;
   name: string;
@@ -70,6 +72,7 @@ function Compras() {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [supplierId, setSupplierId] = useState("");
   const [productId, setProductId] = useState("");
+  const [packaging, setPackaging] = useState<PackCode>("UN");
   const [quantity, setQuantity] = useState(24);
   const [unitCost, setUnitCost] = useState(0);
   const [invoiceNumber, setInvoiceNumber] = useState("");
@@ -86,7 +89,7 @@ function Compras() {
         supplierName: selectedSupplier?.name ?? "Fornecedor avulso",
         invoiceNumber: invoiceNumber || undefined,
         receiveNow: true,
-        items: [{ productId, quantity, unitCost }],
+        items: [{ productId, quantity, unitCost, packaging }],
       }),
     onSuccess: () => {
       setRequestId(crypto.randomUUID());
@@ -124,6 +127,7 @@ function Compras() {
   }
 
   function chooseProduct(id: string) {
+    setPackaging("UN");
     setProductId(id);
     const product = products.data?.find((item) => item.id === id);
     setUnitCost(Number(product?.cost ?? 0));
@@ -218,6 +222,29 @@ function Compras() {
               ))}
             </select>
           </Field>
+          <label>
+            Embalagem
+            <select
+              className="erp-input"
+              value={packaging}
+              onChange={(event) => {
+                const code = event.target.value as PackCode;
+                setPackaging(code);
+                const units = code === "UN" ? 1 : (selectedProduct?.packages?.[code]?.units ?? 1);
+                setUnitCost(Number(selectedProduct?.cost ?? 0) * units);
+              }}
+            >
+              <option value="UN">Unidade</option>
+              {packCodes.map(
+                (code) =>
+                  selectedProduct?.packages?.[code] && (
+                    <option key={code} value={code}>
+                      {packLabels[code]} ({selectedProduct.packages[code].units})
+                    </option>
+                  ),
+              )}
+            </select>
+          </label>
           <div className="grid grid-cols-2 gap-2">
             <Field label="Quantidade">
               <input
@@ -229,7 +256,7 @@ function Compras() {
                 onChange={(event) => setQuantity(Number(event.target.value))}
               />
             </Field>
-            <Field label="Custo unitario">
+            <Field label="Custo por embalagem">
               <input
                 className="erp-input text-right"
                 type="number"

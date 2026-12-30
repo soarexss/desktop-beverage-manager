@@ -1,5 +1,13 @@
 # DistriBev ERP
 
+## Embalagens e devoluções
+
+- Em Estoque, abra **Embalagens** no produto. Cadastre unidades por fardo ou caixa e os preços de varejo e atacado de cada apresentação. O preço de varejo unitário vem do cadastro do produto. A opção de atacado no PDV seleciona o preço para os próximos itens adicionados.
+- Compras e vendas aceitam caixa, fardo ou unidade. O saldo e as movimentações são registrados em unidades. O custo na compra e o preço na venda se referem à apresentação escolhida. O pedido preserva o multiplicador original. A importação de XML mantém seu fluxo de conversão.
+- No PDV, selecione um pedido e use **Devolver venda** como administrador. A devolução integral repõe a mercadoria e cancela recebíveis em aberto. Se houve pagamento, o sistema mantém os lançamentos originais e cria um título de estorno em Contas a pagar pelo valor recebido. Depois de devolver o dinheiro, registre a baixa desse título com o comprovante. Dinheiro exige caixa aberto.
+- Pedidos com cobrança pendente na maquininha ou documento fiscal em aberto exigem regularização prévia. A devolução parcial, a emissão de nota de devolução e a solicitação automática de reembolso no provedor seguem fora deste fluxo.
+- A migration 0009 preserva itens anteriores como unidade. Para reverter o código, suspenda movimentações de pedidos com embalagens e devoluções até restaurar uma versão compatível. Preserve os dados de conversão e estorno.
+
 ## Venda a prazo no PDV
 
 1. Em Clientes, o administrador define o limite em reais. Zero desabilita crédito. Reduzir o limite preserva a dívida.
@@ -35,7 +43,7 @@ Para produção use HTTPS e preferencialmente um proxy de mesma origem: frontend
 - Empresa e Pix: cadastro administrativo de CNPJ/CNAE/regime/endereço e chave Pix. Compras aceita importação operacional de XML de NF-e 55 com revisão, conversão e confirmação posterior de recebimento; [escopo e preparação fiscal para DF](docs/EMPRESA_PIX_E_ENTRADA_FISCAL.md).
 - Vendas geram saída de estoque e recebível. Dinheiro exige caixa aberto do operador e baixa automaticamente; PIX estático exige conferência. Cartão pode usar o conector Mercado Pago Point ou registro manual com comprovante.
 - Recebimentos parciais mantêm saldo pendente. O conector Point exige configuração OAuth, webhook HTTPS e homologação física; outras provedoras estão disponíveis para registro manual, sem TEF universal.
-- Cancelamento de pedido não pago repõe estoque e cancela títulos/comissões pendentes. Pedidos pagos ou com documento fiscal autorizado/em processamento exigem um fluxo de estorno/devolução, ainda pendente; não são cancelados silenciosamente.
+- Cancelamento de pedido não pago repõe estoque e cancela títulos/comissões pendentes. Pedidos pagos podem passar pela devolução integral. Documentos fiscais autorizados ou em processamento precisam de regularização antes da devolução.
 - Entregas podem ser atribuídas pelo administrador e avançadas pelo entregador responsável. A abertura de endereço em mapa externo é opcional; não há otimização automática de rota.
 - [Emissão de NF-e e NFC-e via Focus NFe](docs/FOCUS.md) em Notas fiscais ou pelo PDV. Homologação por CNPJ e modelo obrigatória para habilitar produção. Pendências internas não são transmitidas automaticamente.
 
@@ -59,6 +67,6 @@ Os testes de negócio só executam quando `TEST_DATABASE_URL` aponta para um Pos
 
 ## Limites de implantação
 
-**Uma empresa por banco/instância.** O cadastro Company/Branch não implementa isolamento entre clientes; não colocar CNPJs independentes na mesma base. Multiempresa, cobrança da assinatura, conciliação de extratos/liquidação bancária, devoluções/estornos, conversão geral de embalagens, FEFO/baixa por lote, captura/emissão fiscal homologadas e paginação para bases grandes seguem como trabalho de produto. A conversão explícita da importação XML não substitui um cadastro geral de embalagens.
+**Uma empresa por banco/instância.** O cadastro Company/Branch não implementa isolamento entre clientes; não colocar CNPJs independentes na mesma base. Multiempresa, cobrança da assinatura, conciliação de extratos/liquidação bancária, devoluções parciais, FEFO/baixa por lote, captura/emissão fiscal homologadas e paginação para bases grandes seguem como trabalho de produto. A conversão explícita da importação XML não substitui um cadastro geral de embalagens.
 
 Agenda, notas pessoais e feedback são locais, separados por usuário; não têm sincronização ou abertura de chamado remoto. Backups devem cobrir o banco; dados locais precisam ser exportados separadamente.

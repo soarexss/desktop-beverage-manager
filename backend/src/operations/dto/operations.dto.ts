@@ -1,3 +1,5 @@
+import { packagingOptions, type Packaging } from '../../products/packaging';
+import { IsIn } from 'class-validator';
 import { CashMovementType as CashMovementTypeDto } from '@prisma/client';
 import { IsUUID, ArrayMaxSize, Max } from 'class-validator';
 import { IsEntityId } from '../../common/dto/entity-id';
@@ -55,6 +57,9 @@ export class CreatePriceTableDto {
 }
 
 export class PurchaseOrderItemDto {
+  @IsOptional()
+  @IsIn(packagingOptions)
+  packaging?: Packaging;
   @IsEntityId()
   productId!: string;
 

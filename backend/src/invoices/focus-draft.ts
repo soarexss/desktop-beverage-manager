@@ -167,9 +167,13 @@ export function buildDraft(
       valor_unitario_comercial: item.unitPrice.toNumber(),
       valor_bruto: item.totalPrice.toNumber(),
       valor_desconto: applied.toNumber(),
-      unidade_tributavel: unit,
-      quantidade_tributavel: item.quantity.toNumber(),
-      valor_unitario_tributavel: item.unitPrice.toNumber(),
+      unidade_comercial: item.unitsPerPackage > 1 ? item.packaging : unit,
+      unidade_tributavel: item.unitsPerPackage > 1 ? 'UN' : unit,
+      quantidade_tributavel: item.quantity.mul(item.unitsPerPackage).toNumber(),
+      valor_unitario_tributavel: item.unitPrice
+        .div(item.unitsPerPackage)
+        .toDecimalPlaces(10)
+        .toNumber(),
       inclui_no_total: 1,
     };
   });

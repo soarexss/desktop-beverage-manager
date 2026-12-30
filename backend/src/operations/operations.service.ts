@@ -1,6 +1,7 @@
 import { Role } from '../common/enums/role.enum';
 import { Prisma } from '@prisma/client';
 
+import { packFor } from '../products/packaging';
 import { serializable } from '../common/transaction';
 
 import {
@@ -172,6 +173,24 @@ export class OperationsService {
         throw new BadRequestException(
           'Nota já vinculada a uma compra; confira a entrada existente',
         );
+      const lines: (CreatePurchaseOrderDto['items'][number] & {
+        packaging: string;
+        unitsPerPackage: number;
+      })[] = [];
+      for (const item of dto.items) {
+        const product = await transaction.product.findUnique({
+          where: { id: item.productId },
+        });
+        if (!product?.isActive)
+          throw new BadRequestException('Produto indisponível');
+        const packaging = item.packaging ?? 'UN';
+        const unitsPerPackage = packFor(
+          product,
+          packaging,
+          item.quantity,
+        ).units;
+        lines.push({ ...item, packaging, unitsPerPackage });
+      }
       const created = await transaction.purchaseOrder.create({
         data: {
           requestId: dto.requestId,
@@ -188,9 +207,11 @@ export class OperationsService {
           receivedAt,
           createdById: user.sub,
           items: {
-            create: dto.items.map((item) => ({
+            create: lines.map((item) => ({
               productId: item.productId,
               quantity: item.quantity,
+              packaging: item.packaging,
+              unitsPerPackage: item.unitsPerPackage,
               unitCost: item.unitCost,
 
               totalCost: new Prisma.Decimal(item.unitCost)
@@ -212,8 +233,10 @@ export class OperationsService {
               data: {
                 productId: item.productId,
                 type: 'INBOUND',
-                quantity: item.quantity,
-                unitCost: item.unitCost,
+                quantity: item.quantity.mul(item.unitsPerPackage),
+                unitCost: item.unitCost
+                  .div(item.unitsPerPackage)
+                  .toDecimalPlaces(2),
                 batchNumber: item.batchNumber,
                 expiresAt: item.expiresAt,
                 reason: `Purchase ${created.id}`,
@@ -282,8 +305,10 @@ export class OperationsService {
           data: {
             productId: item.productId,
             type: 'INBOUND',
-            quantity: item.quantity,
-            unitCost: item.unitCost,
+            quantity: item.quantity.mul(item.unitsPerPackage),
+            unitCost: item.unitCost
+              .div(item.unitsPerPackage)
+              .toDecimalPlaces(2),
             batchNumber: item.batchNumber,
             expiresAt: item.expiresAt,
             reason: `Purchase ${purchase.id}`,

@@ -114,6 +114,7 @@ enum CashMovementType {
 }
 
 model User {
+  orderReversals OrderReversal[]
   paymentOAuthAttempts PaymentOAuthAttempt[]
   terminalCharges TerminalCharge[]
   id                  String                 @id @default(cuid())
@@ -208,6 +209,8 @@ model Product {
   orderItems         OrderItem[]
   inventoryMovements InventoryMovement[]
   purchaseItems      PurchaseOrderItem[]
+  wholesalePrice     Decimal? @db.Decimal(12,2)
+  packages           Json @default("{}")
   prices             ProductPrice[]
 
   @@index([name])
@@ -235,6 +238,7 @@ model InventoryMovement {
 }
 
 model Order {
+  reversal OrderReversal?
   transmissions FiscalTransmission[]
   terminalCharges       TerminalCharge[]
   requestId             String?                @unique
@@ -260,7 +264,25 @@ model Order {
   @@index([sellerId, status])
 }
 
+model OrderReversal {
+  id String @id @default(cuid())
+  orderId String @unique
+  requestId String @unique
+  refundTitleId String? @unique
+  reason String
+  externalReference String?
+  refundAmount Decimal @db.Decimal(12,2)
+  createdAt DateTime @default(now())
+  createdById String
+  createdBy User @relation(fields:[createdById], references:[id], onDelete:Restrict)
+  order Order @relation(fields:[orderId], references:[id], onDelete:Restrict)
+  refundTitle FinancialTransaction? @relation(fields:[refundTitleId], references:[id], onDelete:Restrict)
+}
+
 model OrderItem {
+  packaging String @default("UN")
+  unitsPerPackage Int @default(1)
+  priceTier String @default("RETAIL")
   id         String   @id @default(cuid())
   orderId    String
   productId  String
@@ -293,6 +315,7 @@ model Delivery {
 }
 
 model FinancialTransaction {
+  refundFor OrderReversal?
   installmentNumber Int?
   installmentCount Int?
   @@unique([orderId, installmentNumber])
@@ -482,6 +505,8 @@ model PurchaseOrder {
 }
 
 model PurchaseOrderItem {
+  packaging String @default("UN")
+  unitsPerPackage Int @default(1)
   id              String        @id @default(cuid())
   purchaseOrderId String
   productId       String

@@ -18,6 +18,7 @@ export class ReportsService {
       this.prisma.financialTransaction.aggregate({
         where: {
           type: 'RECEIVABLE',
+          OR: [{ orderId: null }, { order: { status: { not: 'CANCELLED' } } }],
           status: { not: 'CANCELLED' },
           createdAt,
         },
